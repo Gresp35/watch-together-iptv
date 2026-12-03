@@ -193,6 +193,52 @@ public class MediaChatTests
         Assert.Equal(216, back.Height);
         Assert.True(jpeg.Length / MediaChat.VideoChunk < 255);
     }
+
+    [Fact]
+    public void Mac_raw_bgra_frame_with_row_padding_decodes_correctly()
+    {
+        // FlashCap macOS: 54 bayt BMP başlığı + yukarıdan aşağı 32BGRA, satır sonunda dolgu (bytesPerRow > w*4)
+        const int w = 100, h = 60, stride = 448; // 400 + 48 bayt dolgu
+        var buf = new byte[54 + stride * h];
+        buf[0] = 0x42; buf[1] = 0x4d;
+        BitConverter.GetBytes(54).CopyTo(buf, 10);
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int i = 54 + y * stride + x * 4;
+                bool top = y < h / 2;                 // üst yarı kırmızı, alt yarı yeşil
+                buf[i] = 0; buf[i + 1] = top ? (byte)0 : (byte)200; buf[i + 2] = top ? (byte)220 : (byte)0; buf[i + 3] = 0;
+            }
+            for (int p = w * 4; p < stride; p++) buf[54 + y * stride + p] = 0xFF; // çöp dolgu (beyaz)
+        }
+        using var bmp = CameraCapture.DecodeRawBgra(buf, w, h)!;
+        Assert.NotNull(bmp);
+        var tl = bmp.GetPixel(0, 0); var tr = bmp.GetPixel(w - 1, 0); var bl = bmp.GetPixel(0, h - 1); var br = bmp.GetPixel(w - 1, h - 1);
+        Assert.Equal(new SKColor(220, 0, 0, 255), tl);
+        Assert.Equal(new SKColor(220, 0, 0, 255), tr);   // dolgu kaymaya yol açmıyor
+        Assert.Equal(new SKColor(0, 200, 0, 255), bl);   // ters çevrilmiyor
+        Assert.Equal(new SKColor(0, 200, 0, 255), br);
+        Assert.NotNull(CameraCapture.Encode(bmp, 384, 288, 62));
+    }
+
+    [Fact]
+    public void Mac_camera_uses_only_bgra_format()
+    {
+        var fps = new FlashCap.Utilities.Fraction(30, 1);
+        var chars = new[]
+        {
+            new FlashCap.VideoCharacteristics(FlashCap.PixelFormats.UYVY, 640, 480, fps),
+            new FlashCap.VideoCharacteristics(FlashCap.PixelFormats.YUYV, 640, 480, fps),
+            new FlashCap.VideoCharacteristics(FlashCap.PixelFormats.ARGB32, 1280, 720, fps),
+            new FlashCap.VideoCharacteristics(FlashCap.PixelFormats.ARGB32, 640, 480, fps),
+        };
+        var mac = Cameras.Choose(chars, mac: true)!;
+        Assert.Equal(FlashCap.PixelFormats.ARGB32, mac.PixelFormat);
+        Assert.Equal(640, mac.Width);
+        Assert.Null(Cameras.Choose(chars[..2], mac: true)); // BGRA yoksa VLC yedeğine düşülür
+        Assert.NotNull(Cameras.Choose(chars[..2], mac: false));
+    }
 }
 
 public class LanMediaTests

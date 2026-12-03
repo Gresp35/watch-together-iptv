@@ -51,10 +51,18 @@ public static class Cameras
     }
 
     /// <summary>~640x480, ≥15 fps, mümkünse kameranın kendi JPEG'i (en az işlemci).</summary>
-    internal static VideoCharacteristics? Choose(VideoCharacteristics[] chars)
+    internal static VideoCharacteristics? Choose(VideoCharacteristics[] chars) => Choose(chars, OperatingSystem.IsMacOS());
+
+    /// <param name="mac">
+    /// macOS'te FlashCap 1.14 YUYV/UYVY eşlemesini ters yapıyor (mavi görüntü) ve satır dolgusunu yok sayıyor (bozuk görüntü).
+    /// Bu yüzden orada yalnızca 32BGRA (ARGB32) seçilir; kare <see cref="CameraCapture.DecodeRawBgra"/> ile elle çözülür.
+    /// </param>
+    internal static VideoCharacteristics? Choose(VideoCharacteristics[] chars, bool mac)
     {
-        var ok = chars.Where(c => c.PixelFormat is PixelFormats.JPEG or PixelFormats.YUYV or PixelFormats.UYVY or PixelFormats.NV12
-                                   or PixelFormats.RGB24 or PixelFormats.RGB32 or PixelFormats.ARGB32 && c.Width >= 160 && c.Height >= 120).ToList();
+        var ok = chars.Where(c => (mac ? c.PixelFormat == PixelFormats.ARGB32
+                                       : c.PixelFormat is PixelFormats.JPEG or PixelFormats.YUYV or PixelFormats.UYVY or PixelFormats.NV12
+                                           or PixelFormats.RGB24 or PixelFormats.RGB32 or PixelFormats.ARGB32)
+                                  && c.Width >= 160 && c.Height >= 120).ToList();
         if (ok.Count == 0) return null;
         double Cost(VideoCharacteristics c)
         {
@@ -140,7 +148,12 @@ public sealed class CameraCapture : IDisposable
     {
         var ch = Cameras.Choose(d.Characteristics) ?? throw new InvalidOperationException("Kameranın desteklenen bir görüntü biçimi yok.");
         Name = d.Name;
-        _fc = await d.OpenAsync(ch, TranscodeFormats.Auto, false, 1, OnFlashCapFrame).ConfigureAwait(false);
+        if (OperatingSystem.IsMacOS())
+        {
+            int w = ch.Width, h = ch.Height;
+            _fc = await d.OpenAsync(ch, TranscodeFormats.DoNotTranscode, false, 1, scope => OnMacFrame(scope, w, h)).ConfigureAwait(false);
+        }
+        else _fc = await d.OpenAsync(ch, TranscodeFormats.Auto, false, 1, OnFlashCapFrame).ConfigureAwait(false);
         await _fc.StartAsync().ConfigureAwait(false);
     }
 
@@ -179,6 +192,50 @@ public sealed class CameraCapture : IDisposable
         }
         catch { }
         finally { Interlocked.Exchange(ref _encoding, 0); }
+    }
+
+    private void OnMacFrame(PixelBufferScope scope, int w, int h)
+    {
+        if (_disposed || !Due()) return;
+        try
+        {
+            var seg = scope.Buffer.ReferImage();
+            using var bmp = DecodeRawBgra(seg.AsSpan(), w, h);
+            scope.ReleaseNow();
+            if (bmp != null) Emit(bmp);
+        }
+        catch { }
+        finally { Interlocked.Exchange(ref _encoding, 0); }
+    }
+
+    /// <summary>
+    /// FlashCap'in macOS ham karesi: BMP başlığı + CVPixelBuffer içeriği (yukarıdan aşağı 32BGRA, satır sonlarında dolgu olabilir).
+    /// Satır genişliği veri boyutundan çıkarılır.
+    /// </summary>
+    public static SKBitmap? DecodeRawBgra(ReadOnlySpan<byte> container, int w, int h)
+    {
+        if (w <= 0 || h <= 0 || container.Length < 54 || container[0] != 0x42 || container[1] != 0x4d) return null;
+        int off = BitConverter.ToInt32(container.Slice(10, 4));
+        if (off < 54 || off >= container.Length) return null;
+        var data = container[off..];
+        int stride = data.Length / h;
+        if (stride < w * 4) return null;
+        var bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        unsafe
+        {
+            byte* dst = (byte*)bmp.GetPixels();
+            int rb = bmp.RowBytes;
+            fixed (byte* src = data)
+                for (int y = 0; y < h; y++)
+                    Buffer.MemoryCopy(src + (long)y * stride, dst + (long)y * rb, rb, w * 4);
+            // Alfa kanalı kameradan 0 gelebilir; opak yap
+            for (int y = 0; y < h; y++)
+            {
+                byte* row = dst + (long)y * rb;
+                for (int x = 0; x < w; x++) row[x * 4 + 3] = 255;
+            }
+        }
+        return bmp;
     }
 
     private void OnBgraFrame(VideoFrameSink sink)
