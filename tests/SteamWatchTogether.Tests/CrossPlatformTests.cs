@@ -116,8 +116,8 @@ public class VoiceOutputTests
                     short v = (short)(Math.Sin(2 * Math.PI * 440 * (pkt * rate / 50 + i) / rate) * 3000);
                     pcm[i * 2] = (byte)v; pcm[i * 2 + 1] = (byte)(v >> 8);
                 }
-                o.Queue(1, pcm, pcm.Length, rate);
-                o.Queue(2, pcm, pcm.Length, rate); // ikinci konuşmacı: ayrı kaynak
+                o.Queue("1", pcm, pcm.Length, rate);
+                o.Queue("2", pcm, pcm.Length, rate); // ikinci konuşmacı: ayrı kaynak
                 o.Recycle();
             }
             o.SetGain(0.5f);

@@ -24,6 +24,27 @@ public sealed partial class MainWindow
     internal void AutomationBrowse() => ShowBrowse();
     internal void AutomationParty(bool open) => SetPartyOpen(open);
 
+    internal void AutomationVoiceTest(bool on)
+    {
+        if (_voice == null) return;
+        _voice.TestTone = on;
+        _voice.SetTransmit(on, voiceActivated: false);
+    }
+
+    internal string AutomationMediaState() => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        active = _voice != null,
+        audioSent = _voice?.AudioPacketsSent ?? 0,
+        audioRecv = _voice?.AudioPacketsReceived ?? 0,
+        videoSent = _voice?.VideoFramesSent ?? 0,
+        videoRecv = _voice?.VideoFramesReceived ?? 0,
+        micError = _voice?.MicError,
+        outputError = _voice?.OutputError,
+        camera = _camera?.Name,
+        tiles = _tiles.ToDictionary(t => t.Key, t => t.Value.Frames),
+        speaking = _transport.Members.Where(m => _voice != null && (m.Id == _transport.LocalId ? _voice.LocalSpeaking : _voice.IsSpeaking(m.Id))).Select(m => m.Name).ToArray(),
+    });
+
     internal void AutomationShowPage(string name) => ShowPage(name switch
     {
         "live" => NavPage.Live, "movies" => NavPage.Movies, "series" => NavPage.Series, _ => NavPage.Home

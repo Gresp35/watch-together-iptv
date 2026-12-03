@@ -26,8 +26,9 @@ Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Yine de Aç" → tekrar
 ----------
 • Sağ üstteki profil düğmesi → "IPTV profilleri / giriş…": Xtream Codes (sunucu,
   kullanıcı adı, şifre) ya da M3U adresi/dosyası. "Kaydet ve Yükle".
-• Mikrofon izni sorulursa "İzin Ver" (sesli sohbet için; ses Steam üzerinden gider).
-  Ses gitmiyorsa: Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon → Steam'i aç.
+• Mikrofon ve kamera izni sorulursa "İzin Ver" (sesli / görüntülü sohbet için).
+  Ses ya da görüntü gitmiyorsa: Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon / Kamera →
+  "Watch Together"ı aç. Uygulamayı güncelledikten sonra izni bir kez daha vermen gerekebilir.
 
 
 BİRLİKTE İZLEME
@@ -37,6 +38,9 @@ BİRLİKTE İZLEME
 • Oda kurmak: "Birlikte İzle" → "Oda Kur" → çıkan kodu karşı tarafa söyle.
 • Oynat/duraklat/sar/yeni film/sonraki bölüm herkeste aynı anda olur.
 • Sohbet ve izleyenler sağdaki oda panelinde; mikrofon düğmesiyle sesli konuş.
+• Kamera: sohbet başlığındaki "Kamera" düğmesi. Mikrofon / hoparlör / kamera seçimi: ⚙ düğmesi.
+• YouTube: oda panelindeki kutuya bağlantıyı yapıştır → Oynat. Herkeste aynı anda, senkron açılır.
+  Sohbete atılan YouTube bağlantısının altında da "Birlikte izle" düğmesi çıkar.
 
 
 KISAYOLLAR

@@ -25,7 +25,7 @@ public sealed partial class MainWindow : Window
 
     private ISyncTransport _transport = null!;
     private SyncSession _session = null!;
-    private SteamVoiceChat? _voice;
+    private MediaChat? _voice;
     private Library? _library;
     private CancellationTokenSource? _libCts;
     private AutomationServer? _automation;
@@ -371,6 +371,7 @@ public sealed partial class MainWindow : Window
             case Key.Left when _playerVisible || ctrl: _session.SeekRelative(-10_000); break;
             case Key.Up when _playerVisible: _volume.Value = Math.Min(100, _volume.Value + 5); break;
             case Key.Down when _playerVisible: _volume.Value = Math.Max(0, _volume.Value - 5); break;
+            case Key.V when ctrl: _ = PasteYouTubeAsync(); break;
             case Key.N: _session.Next(); break;
             case Key.B: _session.Previous(); break;
             case Key.M: ToggleMute(); break;
@@ -426,8 +427,9 @@ public sealed partial class MainWindow : Window
         _automation?.Dispose();
         try { _session.Dispose(); } catch { }
         try { _transport.Dispose(); } catch { }
+        StopCamera(notify: false);
+        _micTest?.Dispose();
         _voice?.Dispose();
-        try { _player.Player.Stop(); } catch { }
         _player.Dispose();
         _sink.Dispose();
     }

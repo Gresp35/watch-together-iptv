@@ -9,7 +9,7 @@ namespace SteamWatchTogether.Sync;
 /// LAN / doğrudan IP oturumu (Steam yokken yedek mod ve otomatik testler için).
 /// Sunucu (host) otoritedir; tüm mesajları herkese (gönderen dahil) iletir. Satır tabanlı JSON çerçeveleri.
 /// </summary>
-public abstract class TcpTransportBase : ISyncTransport
+public abstract class TcpTransportBase : ISyncTransport, IMediaChannel
 {
     protected sealed class Frame
     {
@@ -19,7 +19,31 @@ public abstract class TcpTransportBase : ISyncTransport
         public string? P { get; set; }
         public List<Member>? List { get; set; }
         public string? Auth { get; set; }
+        public byte[]? B { get; set; }            // media: ikili yük (base64)
     }
+
+    // ── Ses / görüntü ──
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(string id, byte[] data)> _media = new();
+    public int MaxUnreliablePacket => 1200;
+    protected void EnqueueMedia(string id, byte[] data) { if (!Disposed && _media.Count < 2000) _media.Enqueue((id, data)); }
+    public bool TryReceiveMedia(out string senderId, out byte[] data)
+    {
+        if (_media.TryDequeue(out var x)) { senderId = x.id; data = x.data; return true; }
+        senderId = ""; data = Array.Empty<byte>(); return false;
+    }
+    public abstract void SendMedia(byte[] data, int length, bool reliable);
+
+    protected sealed class Backlog { public int Pending; }
+
+    /// <summary>Güvenilmez medya: yazma kuyruğu birikmişse (yavaş bağlantı) paketi at.</summary>
+    protected static void WriteMedia(StreamWriter w, SemaphoreSlim sem, Frame f, bool reliable, Backlog b)
+    {
+        if (!reliable && Volatile.Read(ref b.Pending) > 64) return;
+        Interlocked.Increment(ref b.Pending);
+        _ = WriteFrameAsync(w, sem, f).ContinueWith(_ => Interlocked.Decrement(ref b.Pending), TaskScheduler.Default);
+    }
+
+    protected static byte[] Slice(byte[] data, int length) => length == data.Length ? data : data.AsSpan(0, length).ToArray();
 
     protected static readonly JsonSerializerOptions JsonOpts = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     protected readonly SynchronizationContext? Ctx;
@@ -84,6 +108,7 @@ public sealed class TcpHostTransport : TcpTransportBase
         public readonly SemaphoreSlim WriteLock = new(1, 1);
         public string Id = "";
         public string Name = "";
+        public readonly Backlog Media = new();
     }
 
     private readonly TcpListener _listener;
@@ -151,6 +176,7 @@ public sealed class TcpHostTransport : TcpTransportBase
                 if (line == null) break;
                 var f = ParseFrame(line);
                 if (f?.K == "msg" && f.P != null) await Relay(peer.Id, peer.Name, f.P).ConfigureAwait(false);
+                else if (f?.K == "media" && f.B != null) { EnqueueMedia(peer.Id, f.B); ForwardMedia(peer, f.B, reliable: false); }
                 else if (f?.K == "bye") break;
             }
         }
@@ -194,6 +220,15 @@ public sealed class TcpHostTransport : TcpTransportBase
 
     public override void Broadcast(string payload) => _ = Relay(LocalId, LocalName, payload);
 
+    private void ForwardMedia(Peer? from, byte[] data, bool reliable)
+    {
+        var f = new Frame { K = "media", Id = from?.Id ?? LocalId, B = data };
+        List<Peer> peers; lock (_gate) peers = _peers.ToList();
+        foreach (var p in peers) if (!ReferenceEquals(p, from)) { try { WriteMedia(p.Writer, p.WriteLock, f, reliable, p.Media); } catch { } }
+    }
+
+    public override void SendMedia(byte[] data, int length, bool reliable) { if (!Disposed) ForwardMedia(null, Slice(data, length), reliable); }
+
     public override void Dispose()
     {
         if (Disposed) return;
@@ -211,6 +246,7 @@ public sealed class TcpClientTransport : TcpTransportBase
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
     private readonly string _address;
+    private readonly Backlog _mediaBacklog = new();
 
     public override string Kind => "LAN";
     public override bool IsAuthority => false;
@@ -260,6 +296,7 @@ public sealed class TcpClientTransport : TcpTransportBase
                 var f = ParseFrame(line);
                 if (f == null) continue;
                 if (f.K == "msg" && f.P != null) RaiseMessage(f.Id ?? "", f.Name ?? "?", f.P);
+                else if (f.K == "media" && f.B != null) EnqueueMedia(f.Id ?? "", f.B);
                 else if (f.K == "members" && f.List != null)
                 {
                     var before = MembersList.Select(m => m.Id).ToHashSet();
@@ -278,6 +315,11 @@ public sealed class TcpClientTransport : TcpTransportBase
 
     public override void Broadcast(string payload)
         => _ = WriteFrameAsync(_writer, _writeLock, new Frame { K = "msg", P = payload }).ContinueWith(_ => { }, TaskScheduler.Default);
+
+    public override void SendMedia(byte[] data, int length, bool reliable)
+    {
+        if (!Disposed) WriteMedia(_writer, _writeLock, new Frame { K = "media", B = Slice(data, length) }, reliable, _mediaBacklog);
+    }
 
     public override void Dispose()
     {

@@ -101,6 +101,7 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
         Player.Buffering += (_, e) => { if (_status == PlayerStatus.Opening && e.Cache < 100) SetStatus(PlayerStatus.Buffering); };
         Player.Playing += (_, _) =>
         {
+            if (_safeStopping) return;
             SetStatus(PlayerStatus.Playing);
             long start = Interlocked.Read(ref _pendingStartMs);
             if (_pendingPaused) Enqueue(() =>
@@ -111,8 +112,8 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
                 if (start > 0 && Player.IsSeekable && Math.Abs(Player.Time - start) > 1000) Player.Time = start;
             });
         };
-        Player.Paused += (_, _) => SetStatus(PlayerStatus.Paused);
-        Player.Stopped += (_, _) => { if (_status != PlayerStatus.Ended && _status != PlayerStatus.Error) SetStatus(PlayerStatus.Stopped); };
+        Player.Paused += (_, _) => { if (!_resolving) SetStatus(PlayerStatus.Paused); };
+        Player.Stopped += (_, _) => { if (!_resolving && _status != PlayerStatus.Ended && _status != PlayerStatus.Error) SetStatus(PlayerStatus.Stopped); };
         Player.EndReached += (_, _) =>
         {
             SetStatus(PlayerStatus.Ended);
@@ -154,21 +155,57 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
         _pendingPaused = paused;
         _status = PlayerStatus.Opening;
         var opts = media.Options?.ToList() ?? new List<string>();
-        Enqueue(() =>
+        int token = Interlocked.Increment(ref _loadToken);
+
+        if (YouTube.IsYouTubeUrl(media.Url))
         {
-            var url = media.Url;
-            Media m = File.Exists(url)
-                ? new Media(LibVlc, url, FromType.FromPath)
-                : new Media(LibVlc, url, FromType.FromLocation);
-            m.AddOption(":network-caching=" + (media.IsLive ? 2000 : 3000));
-            m.AddOption(":http-reconnect");
-            if (startMs > 0 && !media.IsLive) m.AddOption(":start-time=" + (startMs / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture));
-            foreach (var o in opts) if (o.StartsWith(':')) m.AddOption(o);
-            Player.Play(m);
-            var old = _currentMedia;
-            _currentMedia = m;
-            old?.Dispose();
-        });
+            // Akış adresleri kişiye/IP'ye özel: her oynatıcı bağlantıyı kendisi çözer, sonra açar.
+            _resolving = true;
+            Enqueue(SafeStop);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var s = await YouTube.ResolveAsync(media.Url).ConfigureAwait(false);
+                    if (token != Volatile.Read(ref _loadToken) || _disposed) return;
+                    var yopts = new List<string>(opts) { ":network-caching=1500" };
+                    if (s.AudioUrl != null) yopts.Add(":input-slave=" + s.AudioUrl);
+                    Enqueue(() => { if (token == Volatile.Read(ref _loadToken)) Open(s.VideoUrl, media.IsLive || s.IsLive, Interlocked.Read(ref _pendingStartMs), yopts, isYouTube: true); });
+                }
+                catch (Exception ex)
+                {
+                    if (token != Volatile.Read(ref _loadToken) || _disposed) return;
+                    _resolving = false;
+                    LastError = ex.Message;
+                    SetStatus(PlayerStatus.Error);
+                    Error?.Invoke(LastError);
+                }
+            });
+            return;
+        }
+
+        _resolving = false;
+        Enqueue(() => Open(media.Url, media.IsLive, startMs, opts, isYouTube: false));
+    }
+
+    private int _loadToken;
+    private volatile bool _resolving;
+
+    private void Open(string url, bool live, long startMs, List<string> opts, bool isYouTube)
+    {
+        Media m = File.Exists(url)
+            ? new Media(LibVlc, url, FromType.FromPath)
+            : new Media(LibVlc, url, FromType.FromLocation);
+        if (!isYouTube) m.AddOption(":network-caching=" + (live ? 2000 : 3000));
+        m.AddOption(":http-reconnect");
+        if (startMs > 0 && !live) m.AddOption(":start-time=" + (startMs / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var o in opts) if (o.StartsWith(':')) m.AddOption(o);
+        _resolving = false;
+        if (Player.State == VLCState.Paused) SafeStop(); // bkz. SafeStop
+        Player.Play(m);
+        var old = _currentMedia;
+        _currentMedia = m;
+        old?.Dispose();
     }
 
     public void Play()
@@ -176,6 +213,7 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
         _pendingPaused = false;
         Enqueue(() =>
         {
+            if (_resolving) return; // YouTube çözülüyor: açılınca _pendingPaused=false ile oynar
             if (Player.State == VLCState.Paused) Player.SetPause(false);
             else if (Player.State is VLCState.Stopped or VLCState.Ended or VLCState.NothingSpecial && _currentMedia != null) Player.Play();
         });
@@ -189,11 +227,42 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
 
     public void Stop()
     {
+        Interlocked.Increment(ref _loadToken);
+        _resolving = false;
         _url = null;
         _pendingPaused = false;
         _status = PlayerStatus.Stopped;
-        Enqueue(() => Player.Stop());
+        Enqueue(SafeStop);
     }
+
+    /// <summary>
+    /// libVLC 3.0.x, ağ akışı (ör. YouTube) DURAKLATILMIŞKEN durdurulunca prefetch süzgecinde çöküyor.
+    /// Önce sessizce devam ettir, akış gerçekten oynamaya başlayınca durdur.
+    /// </summary>
+    private void SafeStop()
+    {
+        if (Player.State == VLCState.Paused)
+        {
+            bool mute = Player.Mute;
+            _safeStopping = true;
+            try
+            {
+                Player.Mute = true;
+                Player.SetPause(false);
+                // Devam komutu eşzamansız: akış okuyucusu (prefetch) gerçekten uyanana kadar bekle
+                // Konum gerçekten ilerleyene (okuma iş parçacıkları uyanana) kadar bekle
+                long t0 = Player.Time;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while ((Player.State == VLCState.Paused || Player.Time == t0) && sw.ElapsedMilliseconds < 2000) Thread.Sleep(20);
+                Thread.Sleep(150);
+                Player.Stop();
+            }
+            finally { _safeStopping = false; Player.Mute = mute; }
+        }
+        else Player.Stop();
+    }
+
+    private volatile bool _safeStopping;
 
     public void Seek(long ms)
     {
@@ -219,7 +288,7 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
         _disposed = true;
         _queue.CompleteAdding();
         _worker.Join(3000);
-        try { Player.Stop(); } catch { }
+        try { SafeStop(); } catch { }
         // Olay işleyicileri ThreadPool'da çalışıyor olabilir; native nesneleri bıraktıktan sonra onlara erişilmez (_disposed korumaları)
         Player.Dispose();
         _currentMedia?.Dispose();

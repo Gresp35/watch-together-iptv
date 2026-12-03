@@ -3,3 +3,4 @@ obj/
 dist/
 *.zip
 *.user
+TestResults/

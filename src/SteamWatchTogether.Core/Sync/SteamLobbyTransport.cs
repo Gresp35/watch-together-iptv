@@ -58,8 +58,10 @@ public static class SteamService
 }
 
 /// <summary>Steam lobisi üzerinden senkronizasyon. Lobi sahibi otoritedir; mesajlar lobi sohbeti ile taşınır.</summary>
-public sealed class SteamLobbyTransport : ISyncTransport
+public sealed class SteamLobbyTransport : ISyncTransport, IMediaChannel
 {
+    /// <summary>Ses/kamera paketlerinin Steam P2P kanalı.</summary>
+    public const int MediaChannel = 1;
     public const string LobbyTag = "swt_iptv";
     private Lobby _lobby;
     private readonly MessageFragmenter _frag = new(3500);
@@ -99,7 +101,41 @@ public sealed class SteamLobbyTransport : ISyncTransport
         SteamMatchmaking.OnLobbyMemberDisconnected += OnLeft;
         SteamMatchmaking.OnLobbyMemberKicked += OnKicked;
         SteamMatchmaking.OnLobbyDataChanged += OnData;
+        SteamNetworking.OnP2PSessionRequest += OnSessionRequest;
         RefreshMembers();
+    }
+
+    // ── Ses / görüntü (Steam P2P, relay üzerinden NAT sorunsuz) ──
+    public int MaxUnreliablePacket => 1200;
+
+    private void OnSessionRequest(SteamId id)
+    {
+        if (_disposed) return;
+        if (_lobby.Members.Any(m => m.Id == id)) SteamNetworking.AcceptP2PSessionWithUser(id);
+    }
+
+    public void SendMedia(byte[] data, int length, bool reliable)
+    {
+        if (_disposed) return;
+        var me = SteamClient.SteamId;
+        foreach (var m in _lobby.Members)
+            if (m.Id != me) SteamNetworking.SendP2PPacket(m.Id, data, length, MediaChannel, reliable ? P2PSend.Reliable : P2PSend.UnreliableNoDelay);
+    }
+
+    public bool TryReceiveMedia(out string senderId, out byte[] data)
+    {
+        senderId = ""; data = Array.Empty<byte>();
+        while (!_disposed && SteamNetworking.IsP2PPacketAvailable(MediaChannel))
+        {
+            var pkt = SteamNetworking.ReadP2PPacket(MediaChannel);
+            if (!pkt.HasValue) return false;
+            var p = pkt.Value;
+            if (p.Data == null || p.Data.Length == 0) continue;
+            senderId = p.SteamId.Value.ToString();
+            data = p.Data;
+            return true;
+        }
+        return false;
     }
 
     public static async Task<SteamLobbyTransport> CreateAsync(int maxMembers = 16)
@@ -225,6 +261,8 @@ public sealed class SteamLobbyTransport : ISyncTransport
         SteamMatchmaking.OnLobbyMemberDisconnected -= OnLeft;
         SteamMatchmaking.OnLobbyMemberKicked -= OnKicked;
         SteamMatchmaking.OnLobbyDataChanged -= OnData;
+        SteamNetworking.OnP2PSessionRequest -= OnSessionRequest;
+        try { foreach (var m in _lobby.Members) if (m.Id != SteamClient.SteamId) SteamNetworking.CloseP2PSessionWithUser(m.Id); } catch { }
         try { _lobby.Leave(); } catch { }
     }
 }

@@ -14,6 +14,15 @@
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
     <PackageReference Include="Silk.NET.OpenAL" Version="2.23.0" />
     <PackageReference Include="Silk.NET.OpenAL.Soft.Native" Version="1.23.1" />
+    <PackageReference Include="Silk.NET.OpenAL.Extensions.EXT" Version="2.23.0" />
+    <!-- Sesli sohbet: Opus (tamamen yönetilen kod, her platformda aynı) -->
+    <PackageReference Include="Concentus" Version="2.2.3" />
+    <!-- Kamera: Windows DirectShow/Media Foundation, macOS AVFoundation -->
+    <PackageReference Include="FlashCap" Version="1.14.0" />
+    <!-- JPEG kodlama (Avalonia'nın kullandığı sürümle aynı) -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <!-- YouTube bağlantılarını oynatılabilir akışa çevirme -->
+    <PackageReference Include="YoutubeExplode" Version="6.6.4" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 

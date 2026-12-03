@@ -2,7 +2,7 @@
 
 Steam üzerinden (Spacewar · AppID 480) **aynı anda IPTV izleme**: canlı TV, film, dizi.
 Biri durdurursa herkes durur, biri sararsa herkes sarar, yeni film ya da sonraki bölüm herkeste aynı anda açılır.
-Yazılı sohbet + Steam sesli sohbet. **Windows ve macOS** aynı odada birlikte çalışır.
+Yazılı, sesli ve **görüntülü (kamera)** sohbet; **YouTube bağlantıları** da birlikte izlenir. **Windows ve macOS** aynı odada birlikte çalışır.
 
 ## İndir
 
@@ -35,12 +35,14 @@ Herkes yayını kendi internetinden, aynı IPTV hesabıyla açar; hesabın bağl
 - Senkron: oynat / duraklat / sar / durdur / yeni yayın / sonraki-önceki bölüm, otomatik sonraki bölüm,
   geç katılanın doğru saniyeden başlaması, kayma düzeltme, oda sahibi ayrılınca yönetimin devri
 - Oda kodu her zaman görünür (oda paneli, üst çubuk, oynatıcı)
-- Sesli sohbet (Steam Voice + OpenAL), yazılı sohbet, Steam arkadaş daveti
+- YouTube: bağlantıyı yapıştır → herkeste aynı anda, senkron (her taraf akışı kendisi çözer, 1080p'ye kadar)
+- Sesli sohbet (Opus, Steam P2P üzerinden), kamera (sohbet panelinde görüntü karoları), mikrofon / hoparlör / kamera seçimi
+- Yazılı sohbet, Steam arkadaş daveti
 - Steam yoksa yedek: LAN / IP ile bağlantı
 
 ## Geliştirme
 
-.NET 8 · Avalonia 11 · LibVLCSharp · Facepunch.Steamworks · Silk.NET OpenAL
+.NET 8 · Avalonia 11 · LibVLCSharp · Facepunch.Steamworks · Silk.NET OpenAL · Concentus (Opus) · FlashCap · YoutubeExplode
 
 ```powershell
 dotnet test tests/SteamWatchTogether.Tests

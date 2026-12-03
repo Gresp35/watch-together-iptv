@@ -3,7 +3,7 @@ WATCH TOGETHER — IPTV  (v2.0, Windows)
 
 Steam üzerinden (Spacewar, AppID 480) aynı anda IPTV izle: canlı TV, film, dizi.
 Biri durdurursa herkes durur, biri sararsa herkes sarar, yeni film/bölüm açılırsa
-herkeste açılır. Yazılı sohbet + Steam sesli sohbet var. Windows ve Mac birlikte çalışır.
+herkeste açılır. Yazılı, sesli ve görüntülü (kamera) sohbet var; YouTube bağlantıları da birlikte izlenebilir. Windows ve Mac birlikte çalışır.
 
 
 KURULUM
@@ -37,6 +37,8 @@ BİRLİKTE İZLEME
   • Biri yeni yayın açınca herkeste oynatıcı açılır; geç katılan doğru saniyeden başlar.
   • Takılan/geride kalan otomatik hizalanır. Dizide bölüm bitince herkes sonrakine geçer.
   • Sesli sohbet: mikrofon düğmesi (sürekli açık) ya da "Bas-konuş (V)".
+  • Kamera: sohbet başlığındaki "Kamera" düğmesi. Mikrofon / hoparlör / kamera seçimi: ⚙ düğmesi.
+  • YouTube: oda panelindeki kutuya bağlantıyı yapıştır → Oynat (ya da Ctrl+V). Herkeste senkron açılır.
   • "Davet et" ile Steam arkadaşına davet de gönderebilirsin.
 
   ÖNEMLİ: Herkes yayını kendi internetinden, AYNI IPTV hesabıyla açar. Hesabın

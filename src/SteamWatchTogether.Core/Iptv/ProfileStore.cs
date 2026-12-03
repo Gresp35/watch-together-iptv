@@ -31,6 +31,12 @@ public sealed class AppSettings
     public bool AutoNextEpisode { get; set; } = true;
     public string? LanLastAddress { get; set; }
     public string? DisplayName { get; set; }
+    /// <summary>Seçili mikrofon / hoparlör (OpenAL adı; null = sistem varsayılanı) ve kamera anahtarı.</summary>
+    public string? MicDevice { get; set; }
+    public string? SpeakerDevice { get; set; }
+    public string? CameraKey { get; set; }
+    /// <summary>Açık mikrofonda konuşma eşiği (0..1 RMS).</summary>
+    public float VoiceThreshold { get; set; } = 0.008f;
 }
 
 /// <summary>Profilleri %APPDATA%\SteamWatchTogether\settings.json içinde saklar; şifreler Windows DPAPI ile korunur.</summary>

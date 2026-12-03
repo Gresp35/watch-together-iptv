@@ -37,6 +37,7 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSMicrophoneUsageDescription</key><string>Sesli sohbet için mikrofon kullanılır.</string>
+  <key>NSCameraUsageDescription</key><string>Görüntülü sohbet için kamera kullanılır.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 </dict>
 </plist>

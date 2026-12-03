@@ -8,12 +8,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>SteamWatchTogether</AssemblyName>
     <RootNamespace>SteamWatchTogether</RootNamespace>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <Product>Steam Watch Together</Product>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
-    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <!-- Kamera (DirectShow) COM arayüzleri kullanır -->
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <!-- Varsayılan: Windows x64. Mac için: dotnet publish -r osx-arm64 / osx-x64 -->
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
     <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>

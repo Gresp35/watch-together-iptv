@@ -141,6 +141,12 @@ public sealed partial class MainWindow
         ToolTip.SetTip(_deafen, "Gelen sesleri kapat");
         _deafen.IsCheckedChanged += (_, _) => { if (_voice != null) _voice.Deafened = _deafen.IsChecked == true; };
         voice.Children.Add(_mic); voice.Children.Add(_ptt); voice.Children.Add(_deafen);
+        _btnCamRoom.Content = Skin.Icon(Skin.Icons.CameraOff, 20);
+        ToolTip.SetTip(_btnCamRoom, "Kamera");
+        _btnCamRoom.Click += (_, _) => _ = ToggleCameraAsync();
+        voice.Children.Add(_btnCamRoom);
+        var devices = Skin.IconButton(Skin.Icons.Cog, "Mikrofon, hoparlör ve kamera seçimi", () => _ = OpenDeviceSettingsAsync(), 20);
+        voice.Children.Add(devices);
         _roomSection.Children.Add(voice);
         _voiceStatus = new TextBlock { FontSize = 11, Foreground = Skin.Dim, TextWrapping = TextWrapping.Wrap };
         _roomSection.Children.Add(_voiceStatus);
@@ -152,9 +158,19 @@ public sealed partial class MainWindow
         _roomSection.Children.Add(opts);
 
         // ── Sohbet ──
-        var chatHeader = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 6, 0, 8) };
-        chatHeader.Children.Add(Skin.Icon(Skin.Icons.Chat, 16, Skin.Muted));
-        chatHeader.Children.Add(new TextBlock { Text = "SOHBET", FontSize = 12, FontWeight = FontWeight.Bold, Foreground = Skin.Muted, LetterSpacing = 1.5, VerticalAlignment = VerticalAlignment.Center });
+        var chatHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 6, 0, 8) };
+        var chatTitle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        chatTitle.Children.Add(Skin.Icon(Skin.Icons.Chat, 16, Skin.Muted));
+        chatTitle.Children.Add(new TextBlock { Text = "SOHBET", FontSize = 12, FontWeight = FontWeight.Bold, Foreground = Skin.Muted, LetterSpacing = 1.5, VerticalAlignment = VerticalAlignment.Center });
+        chatHeader.Children.Add(chatTitle);
+        var chatTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        _btnCam.Content = BuildCamButtonContent(false);
+        ToolTip.SetTip(_btnCam, "Kameranı aç / kapat");
+        _btnCam.Click += (_, _) => _ = ToggleCameraAsync();
+        chatTools.Children.Add(_btnCam);
+        var gear = Skin.IconButton(Skin.Icons.Cog, "Mikrofon, hoparlör ve kamera seçimi", () => _ = OpenDeviceSettingsAsync(), 18);
+        chatTools.Children.Add(gear);
+        Grid.SetColumn(chatTools, 1); chatHeader.Children.Add(chatTools);
         _chatScroll.Content = _chat;
         var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 10, 0, 0) };
         inputRow.Children.Add(_chatInput);
@@ -166,7 +182,8 @@ public sealed partial class MainWindow
         var top = new StackPanel { Spacing = 0 };
         top.Children.Add(_soloSection);
         top.Children.Add(_roomSection);
-        var topScroll = new ScrollViewer { Content = top, MaxHeight = 640, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 8, 0) };
+        top.Children.Add(BuildYouTubeCard());
+        var topScroll = _partyTopScroll = new ScrollViewer { Content = top, MaxHeight = 400, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 8, 0) };
 
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 12) };
         var headTitle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -180,11 +197,26 @@ public sealed partial class MainWindow
         DockPanel.SetDock(head, Dock.Top); dock.Children.Add(head);
         DockPanel.SetDock(topScroll, Dock.Top); dock.Children.Add(topScroll);
         DockPanel.SetDock(chatHeader, Dock.Top); dock.Children.Add(chatHeader);
+        DockPanel.SetDock(_camGrid, Dock.Top); dock.Children.Add(_camGrid);
         DockPanel.SetDock(inputRow, Dock.Bottom); dock.Children.Add(inputRow);
         dock.Children.Add(_chatScroll);
 
         _party = new Border { Width = 370, Background = Skin.Panel, BorderBrush = Skin.Line, BorderThickness = new Thickness(1, 0, 0, 0), Child = dock };
+        _party.SizeChanged += (_, _) => FitPartyLayout();
         return _party;
+    }
+
+    private ScrollViewer _partyTopScroll = null!;
+
+    /// <summary>Üst bölüm (oda/kod/ses) panelin en fazla yarısını kaplasın; kalan yer kameralar ve sohbet için.</summary>
+    private void FitPartyLayout()
+    {
+        if (_partyTopScroll == null || _party == null) return;
+        double h = _party.Bounds.Height;
+        if (h <= 0) return;
+        double frac = _tiles.Count > 0 ? 0.36 : 0.52;
+        _partyTopScroll.MaxHeight = Math.Max(200, h * frac);
+        if (_camGridBorder?.Child is ScrollViewer sv) sv.MaxHeight = Math.Max(130, h * 0.34);
     }
 
     private void SetPartyOpen(bool open)
@@ -232,6 +264,8 @@ public sealed partial class MainWindow
             _session.Dispose();
             _transport.Dispose();
         }
+        StopCamera(notify: false);
+        ClearCameraTiles();
         _voice?.Dispose();
         _voice = null;
 
@@ -248,15 +282,22 @@ public sealed partial class MainWindow
         });
         if (keep != null && t.IsAuthority) _session.Adopt(keep, queue ?? Array.Empty<MediaRef>());
 
-        if (t is SteamLobbyTransport st)
+        if (t is IMediaChannel media)
         {
             try
             {
-                _voice = new SteamVoiceChat(() => st.MemberIds) { Deafened = _deafen.IsChecked == true };
+                _voice = new MediaChat(media, _settings.MicDevice, _settings.SpeakerDevice)
+                {
+                    Deafened = _deafen.IsChecked == true,
+                    VoiceThreshold = _settings.VoiceThreshold,
+                };
+                _voice.Notice += s => AppendSystem(s);
+                _voice.VideoFrame += OnRemoteVideo;
+                _voice.VideoStopped += RemoveCameraTile;
                 if (_voice.OutputError != null) AppendSystem("Ses çıkışı açılamadı: " + _voice.OutputError);
                 UpdateMic();
             }
-            catch (Exception ex) { AppendSystem("Sesli sohbet başlatılamadı: " + ex.Message); }
+            catch (Exception ex) { AppendSystem("Sesli/görüntülü sohbet başlatılamadı: " + ex.Message); }
         }
         UpdateSessionUi();
         RefreshMembers();
@@ -448,6 +489,7 @@ public sealed partial class MainWindow
         head.Children.Add(new TextBlock { Text = DateTime.Now.ToString("HH:mm"), FontSize = 11, Foreground = Skin.Dim, VerticalAlignment = VerticalAlignment.Bottom });
         body.Children.Add(head);
         body.Children.Add(new SelectableTextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap });
+        AddYouTubeAction(body, text);
         Grid.SetColumn(body, 1); row.Children.Add(body);
         AddChatControl(row);
         _automation?.RecordChat(name, text);
@@ -472,7 +514,7 @@ public sealed partial class MainWindow
     {
         if (_voice == null) return;
         bool on = _mic.IsChecked == true || (_ptt.IsChecked == true && _pttHeld);
-        try { _voice.SetTransmit(on); } catch { }
+        try { _voice.SetTransmit(on, voiceActivated: _mic.IsChecked == true); } catch { }
         _voiceStatus.Text = on ? "🎙 Mikrofon açık — konuşabilirsin" : _ptt.IsChecked == true ? "Konuşmak için V tuşunu basılı tut" : "Mikrofon kapalı";
     }
 
@@ -510,7 +552,7 @@ public sealed partial class MainWindow
         ToolTip.SetTip(_btnCreateRoom, SteamService.IsInitialized ? "Steam üzerinden oda kur (Spacewar · AppID 480)" : "Önce Steam'e bağlan");
         _btnInvite.IsVisible = _transport is SteamLobbyTransport;
         _hostOnly.IsEnabled = !solo && _session.IsAuthority;
-        _mic.IsEnabled = _ptt.IsEnabled = _deafen.IsEnabled = _voice != null;
+        _mic.IsEnabled = _ptt.IsEnabled = _deafen.IsEnabled = _btnCamRoom.IsEnabled = _btnCam.IsEnabled = _voice != null;
         _chatInput.IsEnabled = !solo;
         _chatInput.Watermark = solo ? "Sohbet oda kurulunca açılır" : "Mesaj yaz…";
         if (!solo)
@@ -521,7 +563,7 @@ public sealed partial class MainWindow
             _bigCode.LetterSpacing = longCode ? 0 : 3;
             _roomInfo.Text = (_transport is SteamLobbyTransport ? "Steam odası" : "LAN oturumu") + " · " +
                              (_session.IsAuthority ? "Oda sahibi sensin" : "Misafirsin — herkes kontrol edebilir");
-            _voiceStatus.Text = _voice == null ? "Sesli sohbet yalnızca Steam odalarında." : _voiceStatus.Text;
+            _voiceStatus.Text = _voice == null ? "Sesli sohbet başlatılamadı." : _voiceStatus.Text;
             if (_voice != null && string.IsNullOrEmpty(_voiceStatus.Text)) UpdateMic();
         }
         UpdateRoomPill();
@@ -532,13 +574,12 @@ public sealed partial class MainWindow
     private void RefreshMembers()
     {
         if (_transport == null) return;
-        var me = SteamService.IsInitialized ? SteamClient.SteamId.Value : 0UL;
         var rows = _transport.Members.Select(m =>
         {
-            bool speaking = _voice != null && ulong.TryParse(m.Id, out var sid) &&
-                            (sid == me ? (_voice.IsTransmitting && (DateTime.UtcNow - _voice.LastLocalVoice).TotalMilliseconds < 400) : _voice.IsSpeaking(sid));
+            bool speaking = _voice != null && (m.Id == _transport.LocalId ? _voice.LocalSpeaking : _voice.IsSpeaking(m.Id));
             return (m, speaking);
         }).ToList();
+        UpdateTileSpeaking();
         var sig = string.Join("|", rows.Select(r => $"{r.m.Id}{r.m.Name}{r.m.IsAuthority}{r.speaking}"));
         if (sig != _membersSig)
         {

@@ -155,6 +155,14 @@ internal sealed class AutomationServer : IDisposable
                     ui = new { playerVisible = _w.PlayerVisibleForTests, framesShown = _w.FramesShownForTests, modal = _w.ModalOpen }
                 });
             }),
+            "youtube" => OnUiAsync(async () => await _w.PlayYouTubeAsync(arg) ? "OK" : "ERR youtube"),
+            "camtest" => OnUi(() => { _w.StartTestCamera(); return "OK"; }),
+            "camon" => OnUiAsync(async () => await _w.StartCameraAsync(arg.Length == 0 ? null : arg) ? "OK" : "ERR camera"),
+            "camoff" => OnUi(() => { _w.StopCamera(notify: true); return "OK"; }),
+            "voicetest" => OnUi(() => { _w.AutomationVoiceTest(arg == "1"); return "OK"; }),
+            "devices" => Task.Run(() => JsonSerializer.Serialize(new { mics = SteamWatchTogether.Voice.AudioDevices.Microphones(), speakers = SteamWatchTogether.Voice.AudioDevices.Speakers(), cameras = SteamWatchTogether.Video.Cameras.List() })),
+            "media" => OnUi(() => _w.AutomationMediaState()),
+            "devsettings" => OnUi(() => { _ = _w.OpenDeviceSettingsAsync(); return "OK"; }),
             "quit" => OnUi(() => { _w.Close(); return "OK"; }),
             _ => Task.FromResult("ERR unknown command")
         };
