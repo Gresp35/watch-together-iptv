@@ -1,0 +1,53 @@
+WATCH TOGETHER — IPTV  (v2.0, macOS)
+====================================
+
+Windows sürümüyle birlikte çalışır: aynı odada Mac ve Windows birlikte izleyebilir.
+Gereken: macOS 12 veya üstü, Steam (giriş yapılmış).
+
+
+KURULUM (bir kerelik, 1 dakika)
+-------------------------------
+1) Zip'e çift tıkla → "Watch Together.app" çıkar.
+2) "Watch Together.app"'i Uygulamalar (Applications) klasörüne sürükle.
+3) Terminal'i aç (Cmd+Boşluk → "Terminal" yaz → Enter) ve şu satırı yapıştırıp Enter'a bas:
+
+   xattr -cr "/Applications/Watch Together.app" && codesign --force -s - "/Applications/Watch Together.app/Contents/MacOS/SteamWatchTogether"
+
+   (Uygulama App Store'dan gelmediği için macOS ilk açılışta engelliyor; bu satır
+   engeli kaldırır. Bir şey sormaz, çıktı vermeyebilir — normal.)
+4) Steam'i aç ve giriş yap. Sonra Uygulamalar'dan "Watch Together"ı aç.
+   Steam'de "Spacewar oynuyor" görünürsün — bu normal.
+
+Terminal istemezsen: uygulamaya çift tıkla → uyarı çıkınca "Tamam/Bitti" de →
+Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Yine de Aç" → tekrar "Aç".
+
+
+İLK AÇILIŞ
+----------
+• Sağ üstteki profil düğmesi → "IPTV profilleri / giriş…": Xtream Codes (sunucu,
+  kullanıcı adı, şifre) ya da M3U adresi/dosyası. "Kaydet ve Yükle".
+• Mikrofon izni sorulursa "İzin Ver" (sesli sohbet için; ses Steam üzerinden gider).
+  Ses gitmiyorsa: Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon → Steam'i aç.
+
+
+BİRLİKTE İZLEME
+---------------
+• Odaya katılmak: sağ üstteki kırmızı "Birlikte İzle" → "ODA KODU" kutusuna
+  arkadaşının söylediği 6 haneli kodu yaz (ör. K7M2QX) → "Odaya Katıl".
+• Oda kurmak: "Birlikte İzle" → "Oda Kur" → çıkan kodu karşı tarafa söyle.
+• Oynat/duraklat/sar/yeni film/sonraki bölüm herkeste aynı anda olur.
+• Sohbet ve izleyenler sağdaki oda panelinde; mikrofon düğmesiyle sesli konuş.
+
+
+KISAYOLLAR
+----------
+  Boşluk: oynat/duraklat   F: tam ekran   Esc: geri   ← / →: ±10 sn
+  N: sonraki   B: önceki   M: sessiz   ↑/↓: ses   V (bas-konuş açıksa): konuş
+
+
+SORUN GİDERME
+-------------
+• "hasarlı / açılamıyor / geliştirici doğrulanamadı": Kurulum 3. adımdaki satırı çalıştır.
+• "Steam bağlı değil": Steam'i aç, giriş yap, uygulamada "Steam'e bağlan"a bas.
+• "Oda bulunamadı": kodu kontrol et; oda sahibinin uygulaması açık olmalı.
+• Hata kaydı: ~/.config/SteamWatchTogether/error.log

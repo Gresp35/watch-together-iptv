@@ -1,0 +1,193 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SteamWatchTogether.App"
+             Name="Watch Together"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <Color x:Key="SystemAccentColor">#E50914</Color>
+          <Color x:Key="SystemAccentColorLight1">#F6121D</Color>
+          <Color x:Key="SystemAccentColorLight2">#FF3B45</Color>
+          <Color x:Key="SystemAccentColorDark1">#B20710</Color>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <SolidColorBrush x:Key="TextControlBackground" Color="#2A2A2A" />
+      <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#333333" />
+      <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1F1F1F" />
+      <SolidColorBrush x:Key="TextControlBorderBrush" Color="#3A3A3A" />
+      <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#555555" />
+      <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#E50914" />
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <Style Selector="TextBox">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,9" />
+    </Style>
+
+    <!-- Genel buton -->
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- Netflix kırmızısı -->
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="#E50914" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="20,10" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#F6121D" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#B20710" />
+    </Style>
+    <Style Selector="Button.primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#5A1A1D" />
+      <Setter Property="Foreground" Value="#AAAAAA" />
+    </Style>
+
+    <!-- Beyaz "Oynat" butonu -->
+    <Style Selector="Button.white">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Foreground" Value="Black" />
+      <Setter Property="Padding" Value="24,11" />
+      <Setter Property="FontSize" Value="16" />
+    </Style>
+    <Style Selector="Button.white:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#D9D9D9" />
+      <Setter Property="Foreground" Value="Black" />
+    </Style>
+
+    <!-- Yarı saydam gri -->
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="#33FFFFFF" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="18,10" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#55FFFFFF" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.ghost:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#18FFFFFF" />
+      <Setter Property="Foreground" Value="#777777" />
+    </Style>
+
+    <!-- Üst menü sekmeleri -->
+    <Style Selector="Button.nav">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#B3B3B3" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#E6E6E6" />
+    </Style>
+    <Style Selector="Button.nav.active">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <!-- Simge butonları (oynatıcı) -->
+    <Style Selector="Button.icon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="CornerRadius" Value="22" />
+    </Style>
+    <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#26FFFFFF" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#55FFFFFF" />
+    </Style>
+    <Style Selector="Button.icon:pointerover">
+      <Setter Property="RenderTransform" Value="scale(1.12)" />
+    </Style>
+    <Style Selector="Button.icon">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="ToggleButton.icon">
+      <Setter Property="Background" Value="#22FFFFFF" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="10" />
+      <Setter Property="CornerRadius" Value="22" />
+    </Style>
+    <Style Selector="ToggleButton.icon:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#E50914" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+
+    <!-- Afiş kartları -->
+    <Style Selector="Border.card">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" />
+          <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.16" />
+        </Transitions>
+      </Setter>
+      <Setter Property="RenderTransform" Value="scale(1)" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.card:pointerover">
+      <Setter Property="RenderTransform" Value="scale(1.06)" />
+      <Setter Property="BoxShadow" Value="0 10 28 0 #CC000000" />
+      <Setter Property="ZIndex" Value="5" />
+    </Style>
+
+    <!-- Liste satırları -->
+    <Style Selector="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.cats ListBoxItem">
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <Style Selector="ListBox.cats ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="#33E50914" />
+    </Style>
+    <Style Selector="ListBox.cats ListBoxItem:selected TextBlock">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="Border.row:pointerover">
+      <Setter Property="Background" Value="#2A2A2A" />
+    </Style>
+
+    <Style Selector="Slider.seek">
+      <Setter Property="Foreground" Value="#E50914" />
+    </Style>
+
+    <Style Selector="ScrollViewer">
+      <Setter Property="AllowAutoHide" Value="True" />
+    </Style>
+  </Application.Styles>
+</Application>

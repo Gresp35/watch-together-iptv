@@ -1,0 +1,228 @@
+using System.Collections.Concurrent;
+using LibVLCSharp.Shared;
+using SteamWatchTogether.Sync;
+
+namespace SteamWatchTogether.Playback;
+
+/// <summary>
+/// LibVLC tabanlı oynatıcı. Tüm LibVLC çağrıları tek bir iş parçacığında sıraya alınır; böylece UI donmaz ve
+/// LibVLC olay geri çağrılarının içinden LibVLC çağırma (kilitlenme) riski olmaz.
+/// </summary>
+public sealed class VlcPlayerController : IPlayerController, IDisposable
+{
+    private static bool _coreInit;
+    private static readonly object CoreGate = new();
+
+    public LibVLC LibVlc { get; }
+    public MediaPlayer Player { get; }
+
+    private readonly BlockingCollection<Action> _queue = new();
+    private readonly Thread _worker;
+    private volatile PlayerStatus _status = PlayerStatus.Idle;
+    private volatile string? _url;
+    private long _pendingStartMs;
+    private volatile bool _pendingPaused;
+    private volatile bool _disposed;
+    private Media? _currentMedia;
+
+    public string? CurrentUrl => _url;
+    public PlayerStatus Status => _status;
+    public string? LastError { get; private set; }
+
+    public long PositionMs
+    {
+        get
+        {
+            if (_disposed) return 0;
+            if (_status is PlayerStatus.Opening) return Interlocked.Read(ref _pendingStartMs);
+            try { var t = Player.Time; return t < 0 ? 0 : t; } catch { return 0; }
+        }
+    }
+
+    public long LengthMs { get { if (_disposed) return 0; try { var l = Player.Length; return l < 0 ? 0 : l; } catch { return 0; } } }
+    public bool IsDisposed => _disposed;
+    public bool IsSeekable => _status is PlayerStatus.Playing or PlayerStatus.Paused && _url != null;
+
+    public event Action? Ended;
+    public event Action<string>? Error;
+    public event Action<PlayerStatus>? StatusChanged;
+
+    public static void EnsureCore()
+    {
+        lock (CoreGate)
+        {
+            if (_coreInit) return;
+            if (OperatingSystem.IsMacOS())
+            {
+                var dir = FindMacLibVlcDir();
+                if (dir != null)
+                {
+                    var plugins = Path.Combine(dir, "vlc", "plugins");
+                    if (!Directory.Exists(plugins)) plugins = Path.Combine(dir, "plugins");
+                    if (Directory.Exists(plugins)) Environment.SetEnvironmentVariable("VLC_PLUGIN_PATH", plugins);
+                    Core.Initialize(dir);
+                }
+                else Core.Initialize(); // sistemde kurulu VLC.app'e düşer
+            }
+            else Core.Initialize();
+            _coreInit = true;
+        }
+    }
+
+    /// <summary>macOS: paket içindeki libvlc.dylib klasörünü bulur (libvlc/osx-arm64/lib, libvlc/osx-x64/lib, ...).</summary>
+    public static string? FindMacLibVlcDir()
+    {
+        var bas = AppContext.BaseDirectory;
+        var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "osx-arm64" : "osx-x64";
+        string[] candidates =
+        {
+            Path.Combine(bas, "libvlc", arch, "lib"),
+            Path.Combine(bas, "libvlc", "osx-x64", "lib"),
+            Path.Combine(bas, "libvlc", "osx-arm64", "lib"),
+            Path.Combine(bas, "lib"),
+            Path.Combine(bas, "..", "Frameworks", "lib"),
+            "/Applications/VLC.app/Contents/MacOS/lib",
+        };
+        return candidates.FirstOrDefault(d => File.Exists(Path.Combine(d, "libvlc.dylib")));
+    }
+
+    public VideoFrameSink? Sink { get; }
+
+    public VlcPlayerController(bool headless = false, VideoFrameSink? sink = null)
+    {
+        EnsureCore();
+        var args = new List<string> { "--no-video-title-show", "--no-snapshot-preview", "--no-stats", "--no-osd" };
+        if (headless) { args.Add("--vout=dummy"); args.Add("--aout=dummy"); }
+        LibVlc = new LibVLC(enableDebugLogs: false, args.ToArray());
+        Player = new MediaPlayer(LibVlc) { EnableHardwareDecoding = true, EnableKeyInput = false, EnableMouseInput = false };
+        if (sink != null && !headless) { Sink = sink; sink.Attach(Player); }
+
+        Player.Opening += (_, _) => SetStatus(PlayerStatus.Opening);
+        Player.Buffering += (_, e) => { if (_status == PlayerStatus.Opening && e.Cache < 100) SetStatus(PlayerStatus.Buffering); };
+        Player.Playing += (_, _) =>
+        {
+            SetStatus(PlayerStatus.Playing);
+            long start = Interlocked.Read(ref _pendingStartMs);
+            if (_pendingPaused) Enqueue(() =>
+            {
+                if (!_pendingPaused) return;
+                Player.SetPause(true);
+                // Duraklatılmış açılışta start-time bazen ilk kare çözülmeden uygulanmaz: konumu açıkça ayarla
+                if (start > 0 && Player.IsSeekable && Math.Abs(Player.Time - start) > 1000) Player.Time = start;
+            });
+        };
+        Player.Paused += (_, _) => SetStatus(PlayerStatus.Paused);
+        Player.Stopped += (_, _) => { if (_status != PlayerStatus.Ended && _status != PlayerStatus.Error) SetStatus(PlayerStatus.Stopped); };
+        Player.EndReached += (_, _) =>
+        {
+            SetStatus(PlayerStatus.Ended);
+            ThreadPool.QueueUserWorkItem(_ => Ended?.Invoke());
+        };
+        Player.EncounteredError += (_, _) =>
+        {
+            LastError = "Yayın açılamadı veya bağlantı koptu.";
+            SetStatus(PlayerStatus.Error);
+            ThreadPool.QueueUserWorkItem(_ => Error?.Invoke(LastError));
+        };
+
+        _worker = new Thread(WorkLoop) { IsBackground = true, Name = "VLC-Commands" };
+        _worker.Start();
+    }
+
+    private void SetStatus(PlayerStatus s)
+    {
+        if (_status == s) return;
+        _status = s;
+        var h = StatusChanged;
+        if (h != null) ThreadPool.QueueUserWorkItem(_ => h(s));
+    }
+
+    private void Enqueue(Action a) { if (!_disposed) _queue.Add(a); }
+
+    private void WorkLoop()
+    {
+        foreach (var a in _queue.GetConsumingEnumerable())
+        {
+            try { a(); } catch (Exception ex) { LastError = ex.Message; }
+        }
+    }
+
+    public void Load(MediaRef media, long startMs, bool paused)
+    {
+        _url = media.Url;
+        Interlocked.Exchange(ref _pendingStartMs, Math.Max(0, startMs));
+        _pendingPaused = paused;
+        _status = PlayerStatus.Opening;
+        var opts = media.Options?.ToList() ?? new List<string>();
+        Enqueue(() =>
+        {
+            var url = media.Url;
+            Media m = File.Exists(url)
+                ? new Media(LibVlc, url, FromType.FromPath)
+                : new Media(LibVlc, url, FromType.FromLocation);
+            m.AddOption(":network-caching=" + (media.IsLive ? 2000 : 3000));
+            m.AddOption(":http-reconnect");
+            if (startMs > 0 && !media.IsLive) m.AddOption(":start-time=" + (startMs / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            foreach (var o in opts) if (o.StartsWith(':')) m.AddOption(o);
+            Player.Play(m);
+            var old = _currentMedia;
+            _currentMedia = m;
+            old?.Dispose();
+        });
+    }
+
+    public void Play()
+    {
+        _pendingPaused = false;
+        Enqueue(() =>
+        {
+            if (Player.State == VLCState.Paused) Player.SetPause(false);
+            else if (Player.State is VLCState.Stopped or VLCState.Ended or VLCState.NothingSpecial && _currentMedia != null) Player.Play();
+        });
+    }
+
+    public void Pause()
+    {
+        _pendingPaused = true;
+        Enqueue(() => { if (Player.State is VLCState.Playing or VLCState.Buffering or VLCState.Opening) Player.SetPause(true); });
+    }
+
+    public void Stop()
+    {
+        _url = null;
+        _pendingPaused = false;
+        _status = PlayerStatus.Stopped;
+        Enqueue(() => Player.Stop());
+    }
+
+    public void Seek(long ms)
+    {
+        ms = Math.Max(0, ms);
+        if (_status is PlayerStatus.Opening or PlayerStatus.Buffering) Interlocked.Exchange(ref _pendingStartMs, ms);
+        Enqueue(() => { if (Player.IsSeekable) Player.Time = ms; });
+    }
+
+    public int Volume { get => _disposed ? 0 : Player.Volume; set { if (!_disposed) Player.Volume = Math.Clamp(value, 0, 150); } }
+    public bool Mute { get => !_disposed && Player.Mute; set { if (!_disposed) Player.Mute = value; } }
+
+    /// <summary>Kuyruktaki tüm komutlar işlenene kadar bekler (testler için).</summary>
+    public bool Flush(int timeoutMs = 5000)
+    {
+        using var done = new ManualResetEventSlim();
+        Enqueue(() => done.Set());
+        return done.Wait(timeoutMs);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _queue.CompleteAdding();
+        _worker.Join(3000);
+        try { Player.Stop(); } catch { }
+        // Olay işleyicileri ThreadPool'da çalışıyor olabilir; native nesneleri bıraktıktan sonra onlara erişilmez (_disposed korumaları)
+        Player.Dispose();
+        _currentMedia?.Dispose();
+        LibVlc.Dispose();
+    }
+}

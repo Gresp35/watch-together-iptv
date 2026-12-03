@@ -1,0 +1,67 @@
+WATCH TOGETHER — IPTV  (v2.0, Windows)
+======================================
+
+Steam üzerinden (Spacewar, AppID 480) aynı anda IPTV izle: canlı TV, film, dizi.
+Biri durdurursa herkes durur, biri sararsa herkes sarar, yeni film/bölüm açılırsa
+herkeste açılır. Yazılı sohbet + Steam sesli sohbet var. Windows ve Mac birlikte çalışır.
+
+
+KURULUM
+-------
+Kurulum yok. Zip'i bir klasöre çıkar. .NET kurmana gerek yok.
+
+  1) Steam'i aç ve giriş yap.
+  2) Baslat.bat'a çift tıkla (ya da SteamWatchTogether\SteamWatchTogether.exe).
+     Steam'de "Spacewar oynuyor" görünürsün — bu normal.
+
+
+IPTV BİLGİLERİ
+--------------
+Sağ üstteki profil düğmesi → "IPTV profilleri / giriş…":
+  • Xtream Codes: sunucu (http://adres:port), kullanıcı adı, şifre.
+  • M3U: liste adresi (http://...) ya da bilgisayardaki .m3u dosyası.
+    Xtream paneline ait bir M3U adresi yapıştırırsan otomatik Xtream'e geçer.
+  "Bağlantıyı test et" ile dene, "Kaydet ve Yükle" ile kaydet. Şifre şifreli saklanır.
+
+
+BİRLİKTE İZLEME
+---------------
+  Oda kuran:   Sağ üstteki kırmızı "Birlikte İzle" → "Oda Kur".
+               Ekranda büyük harflerle 6 haneli ODA KODU çıkar (ör. K7M 2QX).
+               Bu kodu karşı tarafa söyle/yaz. (Kod üst çubukta da hep görünür.)
+  Katılan:     "Birlikte İzle" → "ODA KODU" kutusuna kodu yaz → "Odaya Katıl".
+               (Küçük harf, boşluk, tire sorun değil.)
+
+  • Odada HERKES oynat/durdur/sar/yeni yayın aç/sonraki bölüm yapabilir.
+    Oda sahibi "Kontrol yalnızca oda sahibinde" ile kilitleyebilir.
+  • Biri yeni yayın açınca herkeste oynatıcı açılır; geç katılan doğru saniyeden başlar.
+  • Takılan/geride kalan otomatik hizalanır. Dizide bölüm bitince herkes sonrakine geçer.
+  • Sesli sohbet: mikrofon düğmesi (sürekli açık) ya da "Bas-konuş (V)".
+  • "Davet et" ile Steam arkadaşına davet de gönderebilirsin.
+
+  ÖNEMLİ: Herkes yayını kendi internetinden, AYNI IPTV hesabıyla açar. Hesabın
+  bağlantı limiti (ör. 1/1) kişi sayısından azsa sağlayıcı birini kesebilir.
+
+
+LAN / IP İLE (STEAM'SİZ, YEDEK)
+------------------------------
+  "Birlikte İzle" → "Gelişmiş: LAN / IP" → "LAN sunucusu başlat": kod yerine adres
+  çıkar (ör. 192.168.1.5:27515). Karşı taraf bu adresi kod kutusuna yazar.
+  Yerel_Test_2_Pencere.bat: aynı bilgisayarda iki pencereyi birbirine bağlar.
+
+
+KISAYOLLAR
+----------
+  Boşluk: oynat/duraklat      F / F11: tam ekran      Esc: geri / tam ekrandan çık
+  ← / →: ±10 sn (oynatıcıda)  N: sonraki   B: önceki   M: sessiz   ↑/↓: ses
+  Videoya tek tık: duraklat, çift tık: tam ekran.
+  Altyazı simgesi: ses dili, altyazı (dosya da eklenebilir), görüntü (sığdır/doldur).
+
+
+SORUN GİDERME
+-------------
+  • "Steam bağlı değil": Steam'i aç, giriş yap, "Steam'e bağlan"a bas.
+  • "Oda bulunamadı": kodu kontrol et; oda sahibinin uygulaması açık olmalı.
+  • Yayın açılmıyor: profili "Bağlantıyı test et" ile dene; canlı yayında
+    "Canlı format"ı ts ↔ m3u8 değiştir.
+  • Hata kaydı: %APPDATA%\SteamWatchTogether\error.log
