@@ -162,6 +162,11 @@ internal sealed class AutomationServer : IDisposable
             "voicetest" => OnUi(() => { _w.AutomationVoiceTest(arg == "1"); return "OK"; }),
             "devices" => Task.Run(() => JsonSerializer.Serialize(new { mics = SteamWatchTogether.Voice.AudioDevices.Microphones(), speakers = SteamWatchTogether.Voice.AudioDevices.Speakers(), cameras = SteamWatchTogether.Video.Cameras.List() })),
             "media" => OnUi(() => _w.AutomationMediaState()),
+            "tracks" => OnUi(() => _w.AutomationTracks()),
+            "tracksmenu" => OnUi(() => _w.AutomationTracksMenu()),
+            "tracksclick" => OnUi(() => { var p = arg.Split(' '); return _w.AutomationTracksClick(int.Parse(p[0]), int.Parse(p[1])); }),
+            "tracksraw" => OnUiAsync(async () => { var p = arg.Split(' '); return await _w.AutomationTracksRaw(int.Parse(p[0]), int.Parse(p[1])); }),
+            "subfile" => OnUi(() => { _w.AutomationAddSubtitle(arg); return "OK"; }),
             "devsettings" => OnUi(() => { _ = _w.OpenDeviceSettingsAsync(); return "OK"; }),
             "quit" => OnUi(() => { _w.Close(); return "OK"; }),
             _ => Task.FromResult("ERR unknown command")

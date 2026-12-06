@@ -145,7 +145,9 @@ public sealed partial class MainWindow
         _btnNextEp.IsVisible = false;
         var tracks = new Button { Content = Skin.Icon(Skin.Icons.Subtitles, 26), Classes = { "icon" } };
         ToolTip.SetTip(tracks, "Ses dili, altyazı, görüntü");
-        tracks.Flyout = BuildTracksFlyout();
+        // Menü her açılışta baştan kurulur: Avalonia 11.3'te Opening içinde Items değiştirmek açık menüye yansımıyor (boş menü)
+        tracks.Click += (_, _) => OpenTracksMenu();
+        _tracksButton = tracks;
         var party = Skin.IconButton(Skin.Icons.Chat, "Oda paneli: sohbet, kod, izleyenler", () => SetPartyOpen(!_partyOpen), 26);
         _btnFull = Skin.IconButton(Skin.Icons.Fullscreen, "Tam ekran (F)", ToggleFullscreen, 28);
         foreach (var c in new Control[] { _btnNextEp, tracks, party, _btnFull }) right.Children.Add(c);
@@ -168,42 +170,73 @@ public sealed partial class MainWindow
             _session.Seek((long)(_player.LengthMs * _seek.Value / 1000));
     }
 
-    private MenuFlyout BuildTracksFlyout()
+    private MenuFlyout? _tracksFlyout;
+    private Button? _tracksButton;
+    internal MenuFlyout? TracksFlyoutForTests => _tracksFlyout;
+    internal Button? TracksButtonForTests => _tracksButton;
+
+    private void OpenTracksMenu()
     {
+        if (_tracksButton == null) return;
+        _tracksFlyout?.Hide();
         var f = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedRight };
-        f.Opening += (_, _) =>
+        foreach (var item in BuildTracksItems()) f.Items.Add(item);
+        f.Closed += (_, _) => PokeOverlay();
+        _tracksFlyout = f;
+        f.ShowAt(_tracksButton);
+        PokeOverlay();
+    }
+
+    private List<MenuItem> BuildTracksItems()
+    {
+        var audio = new MenuItem { Header = "Ses dili" };
+        var subs = new MenuItem { Header = "Altyazı" };
+        try
         {
-            f.Items.Clear();
-            var audio = new MenuItem { Header = "Ses dili" };
-            var subs = new MenuItem { Header = "Altyazı" };
-            try
+            var p = _player.Player;
+            int curA = p.AudioTrack, curS = p.Spu;
+            foreach (var t in p.AudioTrackDescription)
             {
-                int curA = _player.Player.AudioTrack, curS = _player.Player.Spu;
-                foreach (var t in _player.Player.AudioTrackDescription)
-                {
-                    var id = t.Id;
-                    audio.Items.Add(Mi((id == curA ? "✓  " : "     ") + t.Name, () => _player.Player.SetAudioTrack(id)));
-                }
-                foreach (var t in _player.Player.SpuDescription)
-                {
-                    var id = t.Id;
-                    subs.Items.Add(Mi((id == curS ? "✓  " : "     ") + t.Name, () => _player.Player.SetSpu(id)));
-                }
+                var id = t.Id;
+                audio.Items.Add(Mi((id == curA ? "✓  " : "     ") + TrackName(t.Name, id, "Ses"), () => SelectTrack(audio: true, id)));
             }
-            catch { }
-            if (audio.Items.Count == 0) audio.Items.Add(new MenuItem { Header = "(yok)", IsEnabled = false });
-            if (subs.Items.Count == 0) subs.Items.Add(new MenuItem { Header = "(yok)", IsEnabled = false });
-            subs.Items.Add(new Separator());
-            subs.Items.Add(Mi("Altyazı dosyası ekle…", () => _ = AddSubtitleFileAsync()));
-            var view = new MenuItem { Header = "Görüntü" };
-            foreach (var (name, s) in new[] { ("Sığdır", Stretch.Uniform), ("Ekranı doldur (kırp)", Stretch.UniformToFill), ("Uzat", Stretch.Fill) })
+            foreach (var t in p.SpuDescription)
             {
-                var stretch = s;
-                view.Items.Add(Mi((_videoImage.Stretch == s ? "✓  " : "     ") + name, () => _videoImage.Stretch = stretch));
+                var id = t.Id;
+                subs.Items.Add(Mi((id == curS ? "✓  " : "     ") + TrackName(t.Name, id, "Altyazı"), () => SelectTrack(audio: false, id)));
             }
-            f.Items.Add(audio); f.Items.Add(subs); f.Items.Add(view);
-        };
-        return f;
+        }
+        catch { }
+        if (audio.Items.Count == 0) audio.Items.Add(new MenuItem { Header = "(yok)", IsEnabled = false });
+        if (subs.Items.Count == 0) subs.Items.Add(new MenuItem { Header = "(yok)", IsEnabled = false });
+        subs.Items.Add(new Separator());
+        subs.Items.Add(Mi("Altyazı dosyası ekle…", () => _ = AddSubtitleFileAsync()));
+        var view = new MenuItem { Header = "Görüntü" };
+        foreach (var (name, s) in new[] { ("Sığdır", Stretch.Uniform), ("Ekranı doldur (kırp)", Stretch.UniformToFill), ("Uzat", Stretch.Fill) })
+        {
+            var stretch = s;
+            view.Items.Add(Mi((_videoImage.Stretch == s ? "✓  " : "     ") + name, () => _videoImage.Stretch = stretch));
+        }
+        return new List<MenuItem> { audio, subs, view };
+    }
+
+    private static string TrackName(string? name, int id, string kind)
+    {
+        if (id < 0) return "Kapalı";
+        if (string.IsNullOrWhiteSpace(name)) return $"{kind} {id}";
+        // VLC: "Track 1 - [English]" → "Parça 1 - [English]"
+        return name.StartsWith("Track ", StringComparison.Ordinal) ? "Parça " + name[6..] : name;
+    }
+
+    private void SelectTrack(bool audio, int id)
+    {
+        try
+        {
+            var p = _player.Player;
+            bool ok = audio ? p.SetAudioTrack(id) : p.SetSpu(id);
+            if (!ok) ShowToast(audio ? "Ses dili değiştirilemedi" : "Altyazı değiştirilemedi", Skin.Red, 2500);
+        }
+        catch (Exception ex) { ShowToast("Parça seçilemedi: " + ex.Message, Skin.Red, 3000); }
     }
 
     private async Task AddSubtitleFileAsync()
@@ -283,7 +316,7 @@ public sealed partial class MainWindow
         if (!_playerVisible) return;
         var s = _session.State;
         bool playing = s.Playing && s.Media != null && !s.Stopped;
-        bool hide = playing && !_seekDragging && !ModalOpen && (DateTime.UtcNow - _lastPoke).TotalSeconds > 3.2;
+        bool hide = playing && !_seekDragging && !ModalOpen && !(_tracksFlyout?.IsOpen ?? false) && (DateTime.UtcNow - _lastPoke).TotalSeconds > 3.2;
         if (hide && _overlayShown)
         {
             _overlayShown = false;

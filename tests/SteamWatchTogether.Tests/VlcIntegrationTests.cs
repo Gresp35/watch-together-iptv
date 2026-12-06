@@ -157,3 +157,43 @@ public class VlcIntegrationTests : IDisposable
         Assert.True(positions.Max() - positions.Min() <= tol, $"Konumlar arası fark çok büyük: {string.Join(", ", positions)}");
     }
 }
+
+[Collection("vlc")]
+public class TrackSelectionTests : IDisposable
+{
+    private readonly ITestOutputHelper _out;
+    private readonly FakeIptvServer _srv = new();
+    public TrackSelectionTests(ITestOutputHelper o) { _out = o; }
+    public void Dispose() => _srv.Dispose();
+
+    private static async Task Until(Func<bool> cond, int timeoutMs, string what)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!cond())
+        {
+            if (sw.ElapsedMilliseconds > timeoutMs) throw new TimeoutException("Zaman aşımı: " + what);
+            await Task.Delay(100);
+        }
+    }
+
+    [Fact]
+    public async Task Audio_track_and_subtitle_switch_over_http()
+    {
+        var mkv = TestVideo.GetMultiTrackMkv();
+        using var p = new VlcPlayerController(headless: true);
+        p.Load(new MediaRef { Url = $"{_srv.BaseUrl}/movie/demo/p%40ss%20word/205.mkv", Title = "Çok dilli", Kind = MediaKind.Movie }, 0, false);
+        await Until(() => p.Status == PlayerStatus.Playing && p.PositionMs > 1000, 15000, "oynuyor");
+        foreach (var t in p.Player.AudioTrackDescription) _out.WriteLine($"audio {t.Id} {t.Name}");
+        foreach (var t in p.Player.SpuDescription) _out.WriteLine($"spu {t.Id} {t.Name}");
+        Assert.Equal(3, p.Player.AudioTrackDescription.Length); // Kapalı + 2 parça
+        Assert.Equal(0, p.Player.AudioTrack);
+        Assert.True(p.Player.SetAudioTrack(1));
+        await Until(() => p.Player.AudioTrack == 1, 3000, "2. ses parçası");
+        var srt = Path.Combine(Path.GetDirectoryName(mkv)!, "multi_en.srt");
+        Assert.True(p.Player.AddSlave(LibVLCSharp.Shared.MediaSlaveType.Subtitle, new Uri(srt).AbsoluteUri, true));
+        await Until(() => p.Player.SpuDescription.Length == 2 && p.Player.Spu >= 0, 5000, "altyazı eklendi");
+        Assert.True(p.Player.SetSpu(-1));
+        await Until(() => p.Player.Spu == -1, 3000, "altyazı kapandı");
+        Assert.Equal(1, p.Player.AudioTrack);
+    }
+}

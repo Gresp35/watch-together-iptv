@@ -1,3 +1,6 @@
+using Avalonia.Controls;
+using Avalonia;
+using Avalonia.VisualTree;
 using SteamWatchTogether.Playback;
 using SteamWatchTogether.Sync;
 
@@ -30,6 +33,98 @@ public sealed partial class MainWindow
         _voice.TestTone = on;
         _voice.SetTransmit(on, voiceActivated: false);
     }
+
+    internal string AutomationTracks()
+    {
+        var p = _player.Player;
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            audio = p.AudioTrack, spu = p.Spu,
+            audios = p.AudioTrackDescription.Select(t => $"{t.Id}:{t.Name}").ToArray(),
+            spus = p.SpuDescription.Select(t => $"{t.Id}:{t.Name}").ToArray(),
+            menuOpen = _tracksFlyout?.IsOpen ?? false,
+        });
+    }
+
+    internal string AutomationTracksMenu()
+    {
+        if (_tracksButton == null) return "ERR";
+        if (_tracksFlyout?.IsOpen != true) OpenTracksMenu();
+        return string.Join(" | ", _tracksFlyout.Items.OfType<MenuItem>().Select(m => m.Header + ": " +
+            string.Join(", ", m.Items.OfType<MenuItem>().Select(i => i.Header?.ToString()?.Trim()))));
+    }
+
+    /// <summary>Menüdeki öğeye gerçek bir tıklama gibi basar (alt menüyü açar, öğeye Click olayı gönderir).</summary>
+    internal string AutomationTracksClick(int group, int item)
+    {
+        if (_tracksFlyout == null) return "ERR";
+        var g = _tracksFlyout.Items.OfType<MenuItem>().ElementAtOrDefault(group);
+        var mi = g?.Items.OfType<MenuItem>().ElementAtOrDefault(item);
+        if (mi == null) return "ERR no item";
+        g!.IsSubMenuOpen = true;
+        mi.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        return "OK " + mi.Header;
+    }
+
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>
+    /// Kontrolün ortasına, kendi penceresine (popup dahil) Windows fare mesajları gönderir: Avalonia'nın gerçek giriş hattından geçer,
+    /// kullanıcının imlecini oynatmaz. Yalnızca Windows (testler için).
+    /// </summary>
+    private static async Task<string> RawClick(Control c, bool hoverOnly = false)
+    {
+        var top = TopLevel.GetTopLevel(c);
+        if (top == null) return "no toplevel (" + c.GetVisualRoot()?.GetType().Name + ")";
+        var hwnd = top.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (hwnd == IntPtr.Zero)
+        {
+            var impl = top.GetType().GetProperty("PlatformImpl", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)?.GetValue(top);
+            var h = impl?.GetType().GetProperty("Handle")?.GetValue(impl) as Avalonia.Platform.IPlatformHandle;
+            hwnd = h?.Handle ?? IntPtr.Zero;
+        }
+        if (hwnd == IntPtr.Zero) return "no hwnd " + top.GetType().Name;
+        var p = c.TranslatePoint(new Avalonia.Point(c.Bounds.Width / 2, c.Bounds.Height / 2), top);
+        if (p == null) return "no point";
+        double sc = top.RenderScaling;
+        int x = (int)(p.Value.X * sc), y = (int)(p.Value.Y * sc);
+        var lp = (IntPtr)((y << 16) | (x & 0xFFFF));
+        SendMessageW(hwnd, 0x0200, IntPtr.Zero, lp); // WM_MOUSEMOVE
+        await Task.Delay(150);
+        if (hoverOnly) return "hover " + top.GetType().Name;
+        SendMessageW(hwnd, 0x0201, (IntPtr)1, lp);   // WM_LBUTTONDOWN (MK_LBUTTON)
+        await Task.Delay(60);
+        SendMessageW(hwnd, 0x0202, IntPtr.Zero, lp); // WM_LBUTTONUP
+        await Task.Delay(150);
+        return "clicked " + top.GetType().Name;
+    }
+
+    /// <summary>Gerçek fare akışı: düğme → menü → alt menü → öğe.</summary>
+    internal async Task<string> AutomationTracksRaw(int group, int item)
+    {
+        if (_tracksButton == null) return "ERR";
+        var log = new List<string>();
+        if (_tracksFlyout?.IsOpen != true) log.Add("btn " + await RawClick(_tracksButton));
+        await Task.Delay(300);
+        if (_tracksFlyout == null) return "ERR no flyout";
+        log.Add("open=" + _tracksFlyout.IsOpen);
+        var g = _tracksFlyout.Items.OfType<MenuItem>().ElementAtOrDefault(group);
+        if (g == null) return string.Join("; ", log) + "; no group";
+        log.Add("group " + await RawClick(g));
+        await Task.Delay(600);
+        log.Add("sub=" + g.IsSubMenuOpen);
+        var mi = g.Items.OfType<MenuItem>().ElementAtOrDefault(item);
+        if (mi == null) return string.Join("; ", log) + "; no item";
+        log.Add("item(" + mi.Header + ") " + await RawClick(mi));
+        await Task.Delay(300);
+        log.Add("open=" + _tracksFlyout.IsOpen);
+        return string.Join("; ", log);
+    }
+
+    internal void AutomationAddSubtitle(string path) =>
+        _player.Player.AddSlave(LibVLCSharp.Shared.MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, true);
 
     internal string AutomationMediaState() => System.Text.Json.JsonSerializer.Serialize(new
     {

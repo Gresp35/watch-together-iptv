@@ -135,7 +135,7 @@ public sealed class FakeIptvServer : IDisposable
                 {
                     if (seg[1] != User || seg[2] != Pass) { await Text(stream, 403, "forbidden", "text/plain"); return; }
                     var id = Path.GetFileNameWithoutExtension(seg[3]);
-                    string file = seg[0] == "series" || id == "202" ? ShortVideo : LongVideo;
+                    string file = id == "205" ? TestVideo.GetMultiTrackMkv() : seg[0] == "series" || id == "202" ? ShortVideo : LongVideo;
                     await SendFile(stream, file, headers.TryGetValue("Range", out var r) ? r : null, head: parts[0] == "HEAD");
                     return;
                 }
