@@ -197,3 +197,48 @@ public class TrackSelectionTests : IDisposable
         Assert.Equal(1, p.Player.AudioTrack);
     }
 }
+
+[Collection("vlc")]
+public class SubtitleOnHardwareCodecTests
+{
+    private readonly ITestOutputHelper _out;
+    public SubtitleOnHardwareCodecTests(ITestOutputHelper o) { _out = o; }
+
+    /// <summary>
+    /// H.264 gibi donanımla çözülebilen bir videoda seçilen altyazı karelere çizilmeli (donanım çözmede VLC çizmiyordu).
+    /// SWT_H264 ortam değişkeni yerel bir H.264 MP4 dosyasını gösterir; yoksa test atlanır.
+    /// </summary>
+    [Fact]
+    public async Task Subtitle_is_burned_into_frames_for_h264()
+    {
+        var src = Environment.GetEnvironmentVariable("SWT_H264");
+        if (string.IsNullOrEmpty(src) || !File.Exists(src)) return;
+        TestVideo.GetMultiTrackMkv();
+        var srt = Path.Combine(Path.GetTempPath(), "swt-tests", "multi_en.srt");
+        using var sink = new VideoFrameSink();
+        using var p = new VlcPlayerController(headless: false, sink: sink);
+        p.Mute = true;
+        p.Load(new MediaRef { Url = new Uri(src).AbsoluteUri, Title = "h264", Kind = MediaKind.Movie }, 0, false);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!(p.Status == PlayerStatus.Playing && p.PositionMs > 500) && sw.ElapsedMilliseconds < 15000) await Task.Delay(100);
+        Assert.True(p.Player.AddSlave(LibVLCSharp.Shared.MediaSlaveType.Subtitle, new Uri(srt).AbsoluteUri, true));
+        // 2 sn'lik altyazıların ortasına denk gelen bir an bekle
+        sw.Restart();
+        while (!(p.Player.Spu >= 0 && p.PositionMs % 2000 is > 600 and < 1200 && p.PositionMs > 3000) && sw.ElapsedMilliseconds < 15000) await Task.Delay(20);
+        await Task.Delay(150);
+        int w = sink.Width, h = sink.Height;
+        using var bmp = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(w, h, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque));
+        Assert.True(sink.CopyTo(bmp.GetPixels(), bmp.RowBytes, w, h));
+        using (var f = File.Create(Path.Combine(Path.GetTempPath(), "swt-e2e", "h264_altyazi.png"))) bmp.Encode(f, SkiaSharp.SKEncodedImageFormat.Png, 90);
+        // Altyazı alt ortada beyaz yazı: alt %20'lik orta bölgede neredeyse beyaz piksel say
+        int white = 0;
+        for (int y = (int)(h * 0.8); y < h; y++)
+            for (int x = w / 4; x < w * 3 / 4; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                if (c.Red > 235 && c.Green > 235 && c.Blue > 235) white++;
+            }
+        _out.WriteLine($"{w}x{h} t={p.PositionMs} spu={p.Player.Spu} white={white}");
+        Assert.True(white > 200, $"altyazı görünmüyor (beyaz piksel {white})");
+    }
+}

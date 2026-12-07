@@ -195,15 +195,23 @@ public sealed partial class MainWindow
         {
             var p = _player.Player;
             int curA = p.AudioTrack, curS = p.Spu;
-            foreach (var t in p.AudioTrackDescription)
+            // YouTube: parçalar VLC'ye eklendiği sırada; adlarını ("Türkçe", "İngilizce (orijinal)") kullan
+            var aLabels = _player.AudioLabels; var sLabels = _player.SubtitleLabels;
+            var aDesc = p.AudioTrackDescription; var sDesc = p.SpuDescription;
+            int ai = 0, si = 0;
+            bool aMap = aLabels.Count > 0 && aDesc.Count(t => t.Id >= 0) == aLabels.Count;
+            bool sMap = sLabels.Count > 0 && sDesc.Count(t => t.Id >= 0) == sLabels.Count;
+            foreach (var t in aDesc)
             {
                 var id = t.Id;
-                audio.Items.Add(Mi((id == curA ? "✓  " : "     ") + TrackName(t.Name, id, "Ses"), () => SelectTrack(audio: true, id)));
+                var name = id >= 0 && aMap ? aLabels[ai++] : TrackName(t.Name, id, "Ses");
+                audio.Items.Add(Mi((id == curA ? "✓  " : "     ") + name, () => SelectTrack(audio: true, id)));
             }
-            foreach (var t in p.SpuDescription)
+            foreach (var t in sDesc)
             {
                 var id = t.Id;
-                subs.Items.Add(Mi((id == curS ? "✓  " : "     ") + TrackName(t.Name, id, "Altyazı"), () => SelectTrack(audio: false, id)));
+                var name = id >= 0 && sMap ? sLabels[si++] : TrackName(t.Name, id, "Altyazı");
+                subs.Items.Add(Mi((id == curS ? "✓  " : "     ") + name, () => SelectTrack(audio: false, id)));
             }
         }
         catch { }
@@ -233,6 +241,7 @@ public sealed partial class MainWindow
         try
         {
             var p = _player.Player;
+            if (!audio) _player.MarkSubtitlePicked();
             bool ok = audio ? p.SetAudioTrack(id) : p.SetSpu(id);
             if (!ok) ShowToast(audio ? "Ses dili değiştirilemedi" : "Altyazı değiştirilemedi", Skin.Red, 2500);
         }

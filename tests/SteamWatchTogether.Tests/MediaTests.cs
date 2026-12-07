@@ -345,3 +345,78 @@ public class YouTubePlaybackTests
         Assert.Equal(PlayerStatus.Error, p.Status);
     }
 }
+
+[Collection("vlc")]
+public class YouTubeLanguageTests
+{
+    private readonly ITestOutputHelper _out;
+    public YouTubeLanguageTests(ITestOutputHelper o) { _out = o; }
+
+    private static async Task Until(Func<bool> c, int ms, string what)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!c()) { if (sw.ElapsedMilliseconds > ms) throw new TimeoutException(what); await Task.Delay(100); }
+    }
+
+    /// <summary>
+    /// Çok dilli (dublajlı) video: orijinal dil (İngilizce) açılır, Türkçe dublaj seçilebilir, YouTube altyazıları eklenir
+    /// ve seçilince ekrana çizilir.
+    /// </summary>
+    [Fact]
+    public async Task Dubbed_video_opens_original_audio_and_offers_turkish_and_captions()
+    {
+        const string url = "https://www.youtube.com/watch?v=0e3GPea1Tyg";
+        var s = await YouTube.ResolveAsync(url);
+        _out.WriteLine(string.Join(", ", s.Audios.Select(a => $"{a.Language}:{a.Label}")));
+        Assert.StartsWith("en", s.Audios[0].Language);
+        Assert.Contains("orijinal", s.Audios[0].Label);
+        Assert.Contains(s.Audios, a => a.Language == "tr" && a.Label == "Türkçe");
+
+        using var sink = new VideoFrameSink();
+        using var p = new VlcPlayerController(headless: false, sink: sink);
+        p.Mute = true;
+        p.Load(new MediaRef { Url = url, Title = "dub", Kind = MediaKind.Movie }, 30_000, false);
+        await Until(() => p.Status == PlayerStatus.Playing && p.PositionMs > 31_000, 30000, "oynuyor");
+        await Until(() => p.Player.AudioTrackDescription.Count(t => t.Id >= 0) == s.Audios.Count, 10000, "ses parçaları");
+        var aIds = p.Player.AudioTrackDescription.Where(t => t.Id >= 0).Select(t => t.Id).ToList();
+        _out.WriteLine($"audio ids {string.Join(",", aIds)} cur={p.Player.AudioTrack} labels={string.Join("|", p.AudioLabels)}");
+        Assert.Equal(aIds[0], p.Player.AudioTrack); // orijinal dil seçili
+        Assert.Equal(s.Audios.Count, p.AudioLabels.Count);
+
+        await Until(() => p.SubtitleLabels.Count > 0 && p.Player.SpuDescription.Count(t => t.Id >= 0) == p.SubtitleLabels.Count, 30000, "altyazılar");
+        _out.WriteLine("subs: " + string.Join("|", p.SubtitleLabels));
+        await Task.Delay(1500);
+        Assert.Equal(-1, p.Player.Spu); // altyazı kapalı başlar
+
+        // Türkçe dublaja geç
+        int trIdx = s.Audios.ToList().FindIndex(a => a.Language == "tr");
+        Assert.True(p.Player.SetAudioTrack(aIds[trIdx]));
+        await Until(() => p.Player.AudioTrack == aIds[trIdx], 5000, "Türkçe ses");
+
+        // İlk altyazıyı aç ve ekranda çizildiğini doğrula
+        p.MarkSubtitlePicked();
+        var sId = p.Player.SpuDescription.First(t => t.Id >= 0).Id;
+        Assert.True(p.Player.SetSpu(sId));
+        int best = 0;
+        for (int i = 0; i < 40 && best < 300; i++)
+        {
+            await Task.Delay(250);
+            int w = sink.Width, h = sink.Height;
+            using var bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque));
+            if (!sink.CopyTo(bmp.GetPixels(), bmp.RowBytes, w, h)) continue;
+            int white = 0;
+            for (int y = (int)(h * 0.75); y < h; y += 2)
+                for (int x = w / 5; x < w * 4 / 5; x += 2)
+                { var c = bmp.GetPixel(x, y); if (c.Red > 240 && c.Green > 240 && c.Blue > 240) white++; }
+            if (white > best)
+            {
+                best = white;
+                using var f = File.Create(Path.Combine(Path.GetTempPath(), "swt-e2e", "youtube_altyazi.png"));
+                bmp.Encode(f, SKEncodedImageFormat.Png, 80);
+            }
+        }
+        _out.WriteLine($"white={best}");
+        Assert.True(best >= 300, $"YouTube altyazısı ekranda görünmüyor ({best})");
+        p.Stop();
+    }
+}

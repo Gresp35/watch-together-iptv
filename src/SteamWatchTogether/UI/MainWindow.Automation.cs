@@ -43,6 +43,7 @@ public sealed partial class MainWindow
             audios = p.AudioTrackDescription.Select(t => $"{t.Id}:{t.Name}").ToArray(),
             spus = p.SpuDescription.Select(t => $"{t.Id}:{t.Name}").ToArray(),
             menuOpen = _tracksFlyout?.IsOpen ?? false,
+            audioLabels = _player.AudioLabels, subLabels = _player.SubtitleLabels,
         });
     }
 
@@ -106,8 +107,15 @@ public sealed partial class MainWindow
     {
         if (_tracksButton == null) return "ERR";
         var log = new List<string>();
-        if (_tracksFlyout?.IsOpen != true) log.Add("btn " + await RawClick(_tracksButton));
-        await Task.Delay(300);
+        // Gerçek bir tıklama pencereyi öne getirir; yapay mesajlar getirmez (testler arka arkaya pencere açar)
+        Activate();
+        await Task.Delay(200);
+        // Önceki menü kapandıktan hemen sonra gönderilen yapay tıklama bazen düşüyor: bir kez daha dene (kullanıcının tekrar tıklaması gibi)
+        for (int attempt = 0; attempt < 2 && _tracksFlyout?.IsOpen != true; attempt++)
+        {
+            log.Add("btn " + await RawClick(_tracksButton));
+            await Task.Delay(300);
+        }
         if (_tracksFlyout == null) return "ERR no flyout";
         log.Add("open=" + _tracksFlyout.IsOpen);
         var g = _tracksFlyout.Items.OfType<MenuItem>().ElementAtOrDefault(group);

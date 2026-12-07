@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using LibVLCSharp.Shared;
 using SteamWatchTogether.Sync;
@@ -94,7 +95,9 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
         var args = new List<string> { "--no-video-title-show", "--no-snapshot-preview", "--no-stats", "--no-osd" };
         if (headless) { args.Add("--vout=dummy"); args.Add("--aout=dummy"); }
         LibVlc = new LibVLC(enableDebugLogs: false, args.ToArray());
-        Player = new MediaPlayer(LibVlc) { EnableHardwareDecoding = true, EnableKeyInput = false, EnableMouseInput = false };
+        // Donanım çözme kapalı: kareler zaten belleğe (VideoFrameSink) kopyalanıyor ve VLC 3, GPU'da çözülen karelere
+        // bu çıktıda altyazı bindirmiyor (altyazı seçilir ama ekranda görünmez). Yazılım çözmede altyazılar çizilir.
+        Player = new MediaPlayer(LibVlc) { EnableHardwareDecoding = false, EnableKeyInput = false, EnableMouseInput = false };
         if (sink != null && !headless) { Sink = sink; sink.Attach(Player); }
 
         Player.Opening += (_, _) => SetStatus(PlayerStatus.Opening);
@@ -156,6 +159,9 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
         _status = PlayerStatus.Opening;
         var opts = media.Options?.ToList() ?? new List<string>();
         int token = Interlocked.Increment(ref _loadToken);
+        AudioLabels = Array.Empty<string>();
+        SubtitleLabels = Array.Empty<string>();
+        _userPickedSpu = false;
 
         if (YouTube.IsYouTubeUrl(media.Url))
         {
@@ -169,8 +175,12 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
                     var s = await YouTube.ResolveAsync(media.Url).ConfigureAwait(false);
                     if (token != Volatile.Read(ref _loadToken) || _disposed) return;
                     var yopts = new List<string>(opts) { ":network-caching=1500" };
-                    if (s.AudioUrl != null) yopts.Add(":input-slave=" + s.AudioUrl);
+                    // Ses dilleri ayrı girişler olarak eklenir; VLC ilkini (orijinal dil) seçer, diğerleri menüden seçilir
+                    var audioUrls = s.Audios.Count > 0 ? s.Audios.Select(a => a.Url).ToList() : (s.AudioUrl != null ? new List<string> { s.AudioUrl } : new List<string>());
+                    if (audioUrls.Count > 0) yopts.Add(":input-slave=" + string.Join("#", audioUrls));
+                    AudioLabels = s.Audios.Count > 1 ? s.Audios.Select(a => a.Label).ToArray() : Array.Empty<string>();
                     Enqueue(() => { if (token == Volatile.Read(ref _loadToken)) Open(s.VideoUrl, media.IsLive || s.IsLive, Interlocked.Read(ref _pendingStartMs), yopts, isYouTube: true); });
+                    if (!s.IsLive) _ = AddYouTubeCaptionsAsync(media.Url, s.Audios.FirstOrDefault()?.Language, token);
                 }
                 catch (Exception ex)
                 {
@@ -190,6 +200,45 @@ public sealed class VlcPlayerController : IPlayerController, IDisposable
 
     private int _loadToken;
     private volatile bool _resolving;
+
+    /// <summary>YouTube ses dillerinin adları (VLC ses parçası sırasıyla; boşsa VLC'nin adları kullanılır).</summary>
+    public IReadOnlyList<string> AudioLabels { get; private set; } = Array.Empty<string>();
+    /// <summary>YouTube altyazılarının adları (eklenen altyazı parçası sırasıyla).</summary>
+    public IReadOnlyList<string> SubtitleLabels { get; private set; } = Array.Empty<string>();
+    /// <summary>YouTube altyazıları eklendiğinde.</summary>
+    public event Action? TracksChanged;
+
+    private async Task AddYouTubeCaptionsAsync(string url, string? originalLanguage, int token)
+    {
+        var caps = await YouTube.GetCaptionsAsync(url, originalLanguage).ConfigureAwait(false);
+        if (caps.Count == 0 || token != Volatile.Read(ref _loadToken) || _disposed) return;
+        // Altyazı ancak akış açıldıktan sonra eklenebilir
+        var sw = Stopwatch.StartNew();
+        while (_status != PlayerStatus.Playing && _status != PlayerStatus.Paused && sw.ElapsedMilliseconds < 30000)
+        {
+            if (token != Volatile.Read(ref _loadToken) || _disposed) return;
+            await Task.Delay(200).ConfigureAwait(false);
+        }
+        Enqueue(() =>
+        {
+            if (token != Volatile.Read(ref _loadToken)) return;
+            var added = new List<string>();
+            foreach (var c in caps)
+                if (Player.AddSlave(MediaSlaveType.Subtitle, new Uri(c.FilePath).AbsoluteUri, false)) added.Add(c.Label);
+            SubtitleLabels = added;
+            // VLC eklenen altyazıyı açabiliyor: varsayılan olarak kapalı başlasın
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Thread.Sleep(800);
+                Enqueue(() => { if (token == Volatile.Read(ref _loadToken) && !_userPickedSpu) Player.SetSpu(-1); });
+                TracksChanged?.Invoke();
+            });
+        });
+    }
+
+    private volatile bool _userPickedSpu;
+    /// <summary>Kullanıcı altyazı seçti (YouTube altyazıları eklenince seçimi bozulmasın).</summary>
+    public void MarkSubtitlePicked() => _userPickedSpu = true;
 
     private void Open(string url, bool live, long startMs, List<string> opts, bool isYouTube)
     {
