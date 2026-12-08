@@ -79,6 +79,7 @@ internal sealed class AutomationServer : IDisposable
         return cmd switch
         {
             "ping" => Task.FromResult("OK"),
+            "update" => OnUiAsync(() => _w.AutomationUpdate()),
             "load" => OnUi(() =>
             {
                 var parts = arg.Split('|');

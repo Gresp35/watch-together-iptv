@@ -403,6 +403,7 @@ public sealed partial class MainWindow : Window
 
     private async Task OnOpenedAsync()
     {
+        _ = CheckForUpdatesAsync();
         if (_opts.LanHostPort is int port) StartLanHost(port);
         else if (_opts.LanJoin != null) await JoinLanAsync(_opts.LanJoin);
         else if (_opts.ConnectLobby is ulong lobby && SteamService.IsInitialized) await JoinSteamLobbyAsync(lobby);
